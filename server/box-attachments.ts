@@ -48,3 +48,34 @@ export function attachmentsForBox(text: string, cwd: string | undefined, turn?: 
     return `${open}${escapeAttribute(target)}${close}`;
   });
 }
+
+export function attachmentsForFilesystem(text: string, cwd: string | undefined, turn?: { botId: string; threadId: string }, boxed = botBox.enabled(), dataDir = DATA_DIR, attachmentsDir = ATTACHMENTS_DIR): string {
+  if (boxed || !turn || !cwd || !text.includes("<attached-")) return attachmentsForBox(text, cwd, turn, boxed, dataDir, attachmentsDir);
+  if (![turn.botId, turn.threadId].every((id) => /^[A-Za-z0-9_-]{1,128}$/.test(id))) return text;
+  const uploads = resolve(attachmentsDir);
+  const shown = join(resolve(cwd), "attachments");
+  return text.replace(TAG, (tag, open: string, raw: string, close: string) => {
+    const path = decodeAttachmentAttribute(raw), name = basename(path);
+    if (resolve(dirname(path)) !== uploads || !NAME.test(name) || !existsSync(path)) return tag;
+    const target = join(shown, name);
+    try {
+      if (!existsSync(target)) {
+        mkdirSync(shown, { recursive: true, mode: 0o700 });
+        try {
+          linkSync(path, target);
+        } catch {
+          const partial = `${target}.${process.pid}.partial`;
+          try {
+            copyFileSync(path, partial, constants.COPYFILE_FICLONE);
+            renameSync(partial, target);
+          } finally {
+            rmSync(partial, { force: true });
+          }
+        }
+      }
+    } catch {
+      return tag;
+    }
+    return `${open}${escapeAttribute(target)}${close}`;
+  });
+}

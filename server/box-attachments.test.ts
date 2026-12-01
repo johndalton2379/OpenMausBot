@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { boxUploadsDir, planBox } from "./bot-box/plan.ts";
-import { attachmentsForBox } from "./box-attachments.ts";
+import { attachmentsForBox, attachmentsForFilesystem } from "./box-attachments.ts";
 import { extractTurnImages } from "./turn-images.ts";
 import { codexImageInputs } from "./drivers/codex-images.ts";
 
@@ -81,6 +81,18 @@ describe("attachmentsForBox", () => {
     expect(attachmentsForBox(text, undefined, undefined, true, dataDir, uploads)).toBe(text);
     expect(run(text, join(dataDir, "workspaces", "bot"))).toBe(text);
     expect(existsSync(shown)).toBe(false);
+  });
+
+  it("puts an upload in the conversation workspace for an unboxed filesystem engine", () => {
+    const upload = join(uploads, "a.md");
+    writeFileSync(upload, "notes");
+    const text = `<attached-file path="${upload}" name="notes.md" />`;
+    const target = join(cwd, "attachments", "a.md");
+
+    expect(attachmentsForFilesystem(text, cwd, { botId: "bot", threadId: "thread" }, false, dataDir, uploads)).toBe(`<attached-file path="${target}" name="notes.md" />`);
+    expect(readFileSync(target, "utf8")).toBe("notes");
+    rmSync(upload);
+    expect(readFileSync(target, "utf8")).toBe("notes");
   });
 
   it("leaves paths outside the uploads folder, odd names and missing files as they are", () => {
