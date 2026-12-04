@@ -30,7 +30,7 @@ import type { RequestAuth } from "../request-auth.ts";
 import type { RoutineManager } from "../routines.ts";
 import { acceptedSendMatch, parseSendId } from "../send-idempotency.ts";
 import type { DirectSendInput, DirectSendReceipt } from "../direct-send.ts";
-import { cancelSteeredMessage, holdSteeredQueue, queuedSteerSender, queuedSteeredMessage, restoreHeldSteeredQueue, settleHeldSteeredQueue } from "../steer-queue.ts";
+import { cancelSteeredMessage, holdSteeredQueue, queuedSteerSender, queuedSteeredMessage, restoreHeldSteeredQueue, setSteeredMessagePriority, settleHeldSteeredQueue } from "../steer-queue.ts";
 import { routeRunOwners, type Actor, type RouteRunOwners } from "../host/run-owner.ts";
 import type { BotRecord, GroupRecord, Message, Store } from "../store.ts";
 import { extractSteerImages } from "../turn-images.ts";
@@ -414,6 +414,25 @@ export function createBotMessageRoutes(deps: BotMessageRouteDeps): RouteHandler 
       }
       reopenCancelledPress(store, bot.threadId, queueId);
       return json(res, 200, { ok: true });
+    }
+
+    m = path.match(/^\/api\/bots\/([\w-]+)\/queue\/([\w-]+)\/priority$/);
+    if (m && method === "POST") {
+      const body = await readBody(req);
+      requirePinnedClientThread(m[1], body?.threadId);
+      const bot = requestedTaskBot(m[1], body?.threadId);
+      const priority = body?.priority;
+      if (priority !== "normal" && priority !== "urgent" && priority !== "next") {
+        return json(res, 400, { error: "priority must be normal, urgent or next" });
+      }
+      const waiting = queuedSteerSender(bot.id, bot.threadId, m[2]);
+      const notYours = waiting && owners.removeRefusal(auth, bot.threadId, waiting.sender);
+      if (notYours) return json(res, 403, { error: notYours, code: "queued_not_yours" });
+      if (!setSteeredMessagePriority(bot.id, bot.threadId, m[2], priority)) {
+        return json(res, 404, { error: "no such queued message" });
+      }
+      drainQueuedSends();
+      return json(res, 200, { ok: true, priority });
     }
 
     // Steers a queued message into the running turn without interrupting it; engines without live steer keep the queue.

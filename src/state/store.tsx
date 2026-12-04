@@ -9,7 +9,7 @@ import { addForkOptimistic, reduceForkPanel, removeForkOptimistic, runForkEffect
 import { use, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { createAppStore } from "./app-store"; import { readOneBot } from "./bot-read"; import { sameJson } from "./same-json"; import { forgetSharedSession } from "@/lib/session-reuse"; import { StoreContext, StoreSourceContext } from "./store-context";
 import { flushSync } from "react-dom";
-import type { BotMovedTo, BotVisibility, CardAnswerer, CloudBackend, ConnectorToolGrant, EffortLevel, InstalledPackageMetadata, LiveCallState, ServerFrame, GroupThreadUsage, ResolvedSender, SteerQueueReason, WireBot, WireGroup, WireTask, OptionCardData as WireOptionCard } from "../../shared/wire"; import type { InstanceEndpointInfo } from "../../shared/claude-endpoint";
+import type { BotMovedTo, BotVisibility, CardAnswerer, CloudBackend, ConnectorToolGrant, EffortLevel, InstalledPackageMetadata, LiveCallState, ServerFrame, GroupThreadUsage, ResolvedSender, SteerQueuePriority, SteerQueueReason, WireBot, WireGroup, WireTask, OptionCardData as WireOptionCard } from "../../shared/wire"; import type { InstanceEndpointInfo } from "../../shared/claude-endpoint";
 import { movesThreadToTop } from "../../shared/wire"; import type { DefaultBotFields } from "../../shared/default-bot";
 import { reorderIfMoved, reorderNamesIfMoved } from "../../shared/bot-order";
 import { withOneChief } from "../../shared/bot-owner";
@@ -566,7 +566,7 @@ export interface AppState {
     nonce: number;
     kind: Exclude<MausMotion, "none">;
   } | null;
-  pendingQueued: Record<string, Array<{ queueId: string; text: string; reason?: SteerQueueReason; sender?: ResolvedSender }>>;
+  pendingQueued: Record<string, Array<{ queueId: string; text: string; reason?: SteerQueueReason; priority?: SteerQueuePriority; sender?: ResolvedSender }>>;
   consumedQueueIds: Record<string, true>;
   backgroundThreadEvents: Record<string, Array<Extract<Action, { type: "messageAdded" | "messagePatched" | "threadActive" | "optimisticMessageRemoved" }>>>;
   loadingOlder: Record<string, true>;
@@ -673,6 +673,7 @@ export type Action =
   | { type: "consumePendingQueued"; threadId: string; queueId: string }
   | { type: "cancelQueued"; botId: string; queueId: string; threadId?: string; onCancelled?: () => void }
   | { type: "steerQueued"; botId: string; queueId: string; threadId?: string; onError?: () => void; onSettled?: () => void }
+  | { type: "prioritizeQueued"; botId: string; queueId: string; threadId: string; priority: SteerQueuePriority }
   | { type: "cancelGroupQueued"; groupId: string; threadId: string; queueId: string; onCancelled?: () => void }
   | { type: "steerGroupQueued"; groupId: string; queueId: string; threadId?: string; quiet?: boolean; onError?: () => void; onSettled?: () => void }
   | { type: "editMessage"; botId: string; messageId: string; text: string; threadId?: string; sendId?: string }
@@ -1614,6 +1615,13 @@ function reduceApp(state: AppState, action: Action): AppState {
     }
     case "steerQueued":
       return state;
+    case "prioritizeQueued": {
+      const prev = state.pendingQueued[action.threadId] ?? [];
+      if (!prev.some((entry) => entry.queueId === action.queueId)) return state;
+      return { ...state, pendingQueued: { ...state.pendingQueued, [action.threadId]: prev.map((entry) => entry.queueId === action.queueId
+        ? { ...entry, ...(action.priority === "normal" ? { priority: undefined } : { priority: action.priority }) }
+        : entry) } };
+    }
     case "cancelGroupQueued": {
       const prev = state.pendingQueued[action.threadId] ?? [];
       const rest = prev.filter((entry) => entry.queueId !== action.queueId);
@@ -2318,6 +2326,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
               showError(error);
               action.onError?.();
             });
+          break;
+        case "prioritizeQueued":
+          void api(`/api/bots/${action.botId}/queue/${action.queueId}/priority`, { method: "POST", body: JSON.stringify({ threadId: action.threadId, priority: action.priority }) })
+            .then(() => rawDispatch(action))
+            .catch(showError);
           break;
         case "cancelGroupQueued":
           cancelGroupQueued(action, { dispatch: rawDispatch, notice: wrapped, showError });

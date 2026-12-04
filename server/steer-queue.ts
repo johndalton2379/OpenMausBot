@@ -1,11 +1,11 @@
 // Mid-turn sends wait here off the transcript (else they become the active leaf mid-turn) and survive Stop: stop-then-steer is the feature.
 
 import { newId } from "./contracts.ts";
-import { chatFollowups, saveChatFollowup, settleChatFollowups } from "./message-db.ts";
+import { chatFollowups, saveChatFollowup, settleChatFollowups, updateChatFollowupPayload } from "./message-db.ts";
 import { drainCoalesceHead } from "./admission.ts";
 import { spokenLineFields } from "./live-call-record.ts";
 import { workOriginSchema, type WorkOrigin } from "./peer-provenance.ts";
-import type { BotQueuedMessages, ResolvedSender, SteerQueueReason } from "../shared/wire.ts";
+import type { BotQueuedMessages, ResolvedSender, SteerQueuePriority, SteerQueueReason } from "../shared/wire.ts";
 import type { BotRecord, Message } from "./store.ts";
 import type { UsageTrigger } from "./usage-ledger.ts";
 
@@ -27,6 +27,7 @@ interface QueueEntry {
     sendId?: string;
     dataContext?: Message["dataContext"];
     reason?: SteerQueueReason;
+    priority?: SteerQueuePriority;
     blockedBy?: "images";
     /** Queued by a bot running unattended: the drained turn inherits it (a queue is a delay, not a person at the keyboard). */
     unattended?: boolean;
@@ -93,6 +94,7 @@ export function queuedSteerSnapshot(ownsThread: (botId: string, threadId: string
     .filter(([threadId, entry]) => ownsThread(entry.botId, threadId))
     .map(([threadId, entry]) => [threadId, entry.items.filter((item) => !item.rowId).map((item) => ({
       queueId: item.messageId, text: item.text, ...(item.reason ? { reason: item.reason, why: whyHeld(threadId, item.reason) } : {}),
+      ...(item.priority && item.priority !== "normal" ? { priority: item.priority } : {}),
       ...(item.sender && shownSender(threadId, item.sender) ? { sender: shownSender(threadId, item.sender) } : {}),
     }))]));
 }
@@ -151,7 +153,7 @@ export function queueSteeredMessage(
 
 export function queuedThreadPosition(botId: string, threadId: string): number | null {
   let position = 0;
-  for (const [candidate, entry] of queues) {
+  for (const [candidate, entry] of orderedQueues()) {
     if (entry.botId !== botId || !entry.items.some((item) => item.reason === "capacity" || item.reason === "group-turn")) continue;
     position += 1;
     if (candidate === threadId) return position;
@@ -190,7 +192,7 @@ export function drainSteeredMessages(
   isBlocked?: (botId: string, threadId: string, head: SteerQueueHead) => boolean,
 ): void {
   // deleting only the entry being visited is safe under Map iteration
-  for (const [threadId, entry] of queues) {
+  for (const [threadId, entry] of orderedQueues()) {
     const bot = store.projectBotForTask
       ? store.projectBotForTask(entry.botId, threadId)
       : store.bot(entry.botId);
@@ -254,6 +256,32 @@ export function drainSteeredMessages(
       () => settleChatFollowups(ids, "interrupted"),
     ).catch((error) => console.warn("steer-queue: could not settle durable follow-up", error));
   }
+}
+
+const priorityRank = (priority: SteerQueuePriority | undefined): number => priority === "next" ? 2 : priority === "urgent" ? 1 : 0;
+
+function orderedItems(items: QueueEntry["items"]): QueueEntry["items"] {
+  return [...items].sort((a, b) => priorityRank(b.priority) - priorityRank(a.priority));
+}
+
+function orderedQueues(): Array<[string, QueueEntry]> {
+  for (const entry of queues.values()) entry.items = orderedItems(entry.items);
+  return [...queues].sort(([, a], [, b]) => {
+    const [aHead] = a.items, [bHead] = b.items;
+    return priorityRank(bHead?.priority) - priorityRank(aHead?.priority) || (aHead?.queuedAt ?? 0) - (bHead?.queuedAt ?? 0);
+  });
+}
+
+export function setSteeredMessagePriority(botId: string, threadId: string, messageId: string, priority: SteerQueuePriority): boolean {
+  const entry = queues.get(threadId);
+  if (!entry || entry.botId !== botId) return false;
+  const item = entry.items.find((candidate) => candidate.messageId === messageId);
+  if (!item) return false;
+  const updated = { ...item, ...(priority === "normal" ? { priority: undefined } : { priority }) };
+  if (!updateChatFollowupPayload(messageId, updated)) return false;
+  entry.items = entry.items.map((candidate) => candidate.messageId === messageId ? updated : candidate);
+  changed();
+  return true;
 }
 
 /** Who sent it, provenance included: a bot's own work never merges with a person's texts, nor a spoken line with a typed one. */

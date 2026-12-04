@@ -779,6 +779,7 @@ export function Composer({
             else if (bot) dispatch({ type: "cancelQueued", botId: bot.id, threadId, queueId });
           }}
           onEdit={locked ? undefined : editQueued}
+          onPriority={!group && bot ? (queueId, priority) => dispatch({ type: "prioritizeQueued", botId: bot.id, threadId, queueId, priority }) : undefined}
         /><TeamAudienceLabel bot={bot} group={group} />
         <div className="relative">
           {/* Plain canvas behind the composer and the strip below it, so the transcript ends at the composer

@@ -1,6 +1,6 @@
-import { CornerDownRight, Pencil, Trash2 } from "lucide-react";
+import { CornerDownRight, Pencil, Pin, Siren, Trash2 } from "lucide-react";
 
-import type { SteerQueueReason } from "../../shared/wire";
+import type { SteerQueuePriority, SteerQueueReason } from "../../shared/wire";
 import { t } from "@/lib/i18n";
 import { replySnippet } from "@/lib/replies";
 import { splitTranscriptCitations } from "@/lib/citations";
@@ -55,10 +55,11 @@ export function QueuedComposerMessages({
   held = false,
   onCancel,
   onEdit,
+  onPriority,
   oneThreadPerBot = false,
   onSeePlans,
 }: {
-  items: Array<{ queueId: string; text: string; reason?: SteerQueueReason }>;
+  items: Array<{ queueId: string; text: string; reason?: SteerQueueReason; priority?: SteerQueuePriority }>;
   oneThreadPerBot?: boolean;
   onSeePlans?: () => void;
   onSteer?: () => void;
@@ -68,6 +69,7 @@ export function QueuedComposerMessages({
   held?: boolean;
   onCancel: (queueId: string) => void;
   onEdit?: (queueId: string) => void;
+  onPriority?: (queueId: string, priority: SteerQueuePriority) => void;
 }) {
   if (!items.length) return null;
 
@@ -155,6 +157,28 @@ export function QueuedComposerMessages({
               >
                 <Pencil size={14} aria-hidden="true" />
               </button>
+            )}
+            {onPriority && item.reason === "capacity" && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => onPriority(item.queueId, "next")}
+                  aria-label={t("composer.queued.runNext")}
+                  title={t("composer.queued.runNext")}
+                  className="flex size-7 shrink-0 items-center justify-center rounded-lg text-ink-secondary outline-none hover:bg-raised-hover hover:text-ink focus-visible:ring-2 focus-visible:ring-accent/60"
+                >
+                  <Pin size={14} aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onPriority(item.queueId, item.priority === "urgent" ? "normal" : "urgent")}
+                  aria-label={t(item.priority === "urgent" ? "composer.queued.normal" : "composer.queued.urgent")}
+                  title={t(item.priority === "urgent" ? "composer.queued.normal" : "composer.queued.urgent")}
+                  className="flex size-7 shrink-0 items-center justify-center rounded-lg text-ink-secondary outline-none hover:bg-raised-hover hover:text-ink focus-visible:ring-2 focus-visible:ring-accent/60"
+                >
+                  <Siren size={14} aria-hidden="true" />
+                </button>
+              </>
             )}
             <button
               type="button"

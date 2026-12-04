@@ -22,6 +22,7 @@ import {
   queueSteeredMessage,
   restoreHeldSteeredQueue,
   restoreSteeredMessages,
+  setSteeredMessagePriority,
   settleHeldSteeredQueue,
   _queuedCount,
   type SteerStore,
@@ -71,6 +72,30 @@ function fakeStore(bots: BotRecord[]): SteerStore & { messages: Message[] } {
 }
 
 describe("steer-queue module", () => {
+  it("runs next, then urgent, then normal work without interrupting a busy turn", () => {
+    const bot = fakeBot("bot-priority", "main", true);
+    const store = fakeStore([bot]);
+    const normal = queueSteeredMessage(bot.id, "normal", "Normal", { reason: "capacity" });
+    const urgent = queueSteeredMessage(bot.id, "urgent", "Urgent", { reason: "capacity" });
+    const next = queueSteeredMessage(bot.id, "next", "Next", { reason: "capacity" });
+    expect(setSteeredMessagePriority(bot.id, "urgent", urgent.id, "urgent")).toBe(true);
+    expect(setSteeredMessagePriority(bot.id, "next", next.id, "next")).toBe(true);
+    expect(queuedThreadPosition(bot.id, "next")).toBe(1);
+    expect(queuedThreadPosition(bot.id, "urgent")).toBe(2);
+    expect(queuedThreadPosition(bot.id, "normal")).toBe(3);
+    bot.busy = false;
+    const run = vi.fn((_botId, threadId) => { bot.busy = threadId !== "normal"; });
+    drainSteeredMessages(store, run);
+    expect(run.mock.calls.map((call) => call[1])).toEqual(["next"]);
+    bot.busy = false;
+    drainSteeredMessages(store, run);
+    expect(run.mock.calls.map((call) => call[1])).toEqual(["next", "urgent"]);
+    bot.busy = false;
+    drainSteeredMessages(store, run);
+    expect(run.mock.calls.map((call) => call[1])).toEqual(["next", "urgent", "normal"]);
+    expect(normal.id).toBeTruthy();
+  });
+
   it("keeps readable citation prompts byte-for-byte through queue, hold, and drain", () => {
     const bot = fakeBot("bot-citation-queue", "thread-citation-queue", true);
     const store = fakeStore([bot]);
