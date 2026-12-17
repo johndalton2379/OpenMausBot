@@ -74,9 +74,12 @@ describe("a turn nobody is watching", () => {
 
     const r = rig();
     r.loop(1_000, (index) => `ls ${index}`, true);
-    expect(r.requests()).toBe(400);
-    expect(r.stops()).toEqual(["this turn had nobody waiting on it and made 400 requests to its AI, its limit — the turn was stopped"]);
-    expect(r.rows[0]).toMatchObject({ nameCode: "chat.notice.unattendedRequests", nameParams: { count: 400 } });
+    expect(r.requests()).toBe(1_000);
+    expect(r.stops()).toEqual([]);
+    r.loop(1_000, (index) => `find ${index}`, true);
+    expect(r.requests()).toBe(2_000);
+    expect(r.stops()).toEqual(["this turn had nobody waiting on it and made 2000 requests to its AI, its limit — the turn was stopped"]);
+    expect(r.rows[0]).toMatchObject({ nameCode: "chat.notice.unattendedRequests", nameParams: { count: 2_000 } });
     expect(r.interrupts).toHaveLength(1);
   });
 
@@ -150,8 +153,8 @@ describe("a turn nobody is watching", () => {
 });
 
 describe("the limits' settings", () => {
-  it("default to 4 hours, 400 requests and 5 denials; take whole numbers or off; leave the default for anything else", () => {
-    expect(unattendedLimits({})).toEqual({ maxMs: 4 * 60 * 60_000, maxRequests: 400, maxDenials: 5 });
+  it("default to 4 hours, 2000 requests and 5 denials; take whole numbers or off; leave the default for anything else", () => {
+    expect(unattendedLimits({})).toEqual({ maxMs: 4 * 60 * 60_000, maxRequests: 2_000, maxDenials: 5 });
     expect(unattendedLimits({ OMB_UNATTENDED_TURN_MAX_MS: "600000", OMB_UNATTENDED_TURN_MAX_REQUESTS: "50", OMB_UNATTENDED_TURN_MAX_DENIALS: "2" }))
       .toEqual({ maxMs: 600_000, maxRequests: 50, maxDenials: 2 });
     expect(unattendedLimits({ OMB_UNATTENDED_TURN_MAX_MS: "off", OMB_UNATTENDED_TURN_MAX_REQUESTS: "OFF", OMB_UNATTENDED_TURN_MAX_DENIALS: " off " }))
