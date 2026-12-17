@@ -16,7 +16,7 @@ export interface UnattendedLimits {
   maxDenials: number;
 }
 
-export const UNATTENDED_DEFAULTS: UnattendedLimits = { maxMs: 4 * 60 * 60_000, maxRequests: 400, maxDenials: 5 };
+export const UNATTENDED_DEFAULTS: UnattendedLimits = { maxMs: 4 * 60 * 60_000, maxRequests: 2_000, maxDenials: 5 };
 const MIN_MS = 60_000;
 const SWEEP_MS = 30_000;
 
